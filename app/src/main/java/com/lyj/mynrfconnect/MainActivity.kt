@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
             Log.i(TAG, "Device found: ${result.device.name ?: "Unnamed"} - ${result.device.address}")
             // Replace "My_nRF52840" with the actual name of your target device or use other filters
             if (result.device.name == "My_nRF52840") {
+                Log.i(TAG, "STOP BLE SCAN By Fond device !!!")
                 stopBleScan()
                 connectToDevice(result.device)
             }
@@ -235,6 +236,8 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        Log.i(TAG, "Bluetooth is enabled.")
+
         if (scanning) {
             Log.i(TAG, "Scan already in progress.")
             return
@@ -243,6 +246,7 @@ class MainActivity : ComponentActivity() {
         // Stops scanning after a pre-defined scan period.
         handler.postDelayed({
             if (scanning) { // Check if still scanning before stopping
+                Log.i(TAG, "STOP BLE SCAN By Timeout !!!")
                 stopBleScan()
             }
         }, SCAN_PERIOD)
@@ -253,14 +257,14 @@ class MainActivity : ComponentActivity() {
                 // You can filter by service UUID if your device advertises it
                 // .setServiceUuid(ParcelUuid(SERVICE_UUID))
                 // Or filter by device name (less reliable as name can change or be null)
-                .setDeviceName("My_nRF52840")
+                // .setDeviceName("My_nRF52840")
                 .build()
         )
         val scanSettings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY) // Or other modes like SCAN_MODE_BALANCED
+            .setScanMode(ScanSettings.SCAN_MODE_BALANCED) // Or other modes like SCAN_MODE_BALANCED
             .build()
 
-        bleScanner?.startScan(scanFilters, scanSettings, scanCallback)
+        bleScanner?.startScan(null, scanSettings, scanCallback)
         Log.i(TAG, "BLE scan started.")
     }
 
@@ -393,6 +397,7 @@ class MainActivity : ComponentActivity() {
         // Stop scanning when the app is no longer visible to save power,
         // unless you have a good reason to scan in the background (which requires more setup).
         if (scanning) {
+            Log.i(TAG, "STOP BLE SCAN By OnStop() !!!")
             stopBleScan()
         }
     }
