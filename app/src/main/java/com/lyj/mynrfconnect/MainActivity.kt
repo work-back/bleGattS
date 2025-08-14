@@ -12,9 +12,27 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.lyj.mynrfconnect.ui.theme.MynRFConnectTheme
 import java.util.*
+
+// 数据类用于存储扫描到的设备信息
+data class ScannedDevice(
+    val device: BluetoothDevice,
+    val rssi: Int,
+    val name: String,
+    val address: String
+)
 
 class MainActivity : ComponentActivity() {
 
@@ -31,6 +49,11 @@ class MainActivity : ComponentActivity() {
     private var scanning = false
     private val handler = Handler(Looper.getMainLooper())
     private var connectedDevice: BluetoothDevice? = null
+
+    // UI 状态
+    private val _scannedDevices = mutableStateOf<List<ScannedDevice>>(emptyList())
+    private val _isScanning = mutableStateOf(false)
+    private val _scanButtonText = mutableStateOf("开始扫描")
 
     // Replace with your actual nRF52840 service and characteristic UUIDs
     private val SERVICE_UUID = UUID.fromString("12345678-1234-5678-1234-56789abcdef0")
@@ -50,7 +73,7 @@ class MainActivity : ComponentActivity() {
             }
             if (allPermissionsGranted) {
                 Log.i(TAG, "All required permissions granted.")
-                startBleScan()
+                // 不再自动开始扫描，等待用户点击按钮
             } else {
                 Log.e(TAG, "Not all permissions were granted. BLE functionality will be limited.")
                 // Handle the case where permissions are not granted (e.g., show a message to the user)
@@ -91,7 +114,7 @@ class MainActivity : ComponentActivity() {
             requestPermissionsLauncher.launch(permissionsToRequest.toTypedArray())
         } else {
             Log.i(TAG, "All necessary permissions already granted.")
-            startBleScan()
+            // 不再自动开始扫描
         }
     }
 
@@ -100,13 +123,27 @@ class MainActivity : ComponentActivity() {
         @SuppressLint("MissingPermission") // Permissions are checked before calling startBleScan
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             super.onScanResult(callbackType, result)
-            Log.i(TAG, "Device found: ${result.device.name ?: "Unnamed"} - ${result.device.address}")
-            // Replace "My_nRF52840" with the actual name of your target device or use other filters
-            if (result.device.name == "My_nRF52840") {
-                Log.i(TAG, "STOP BLE SCAN By Fond device !!!")
-                stopBleScan()
-                connectToDevice(result.device)
+            val deviceName = result.device.name ?: "未知设备"
+            Log.i(TAG, "Device found: $deviceName - ${result.device.address}")
+            
+            // 添加到扫描设备列表，避免重复添加
+            val newDevice = ScannedDevice(
+                device = result.device,
+                rssi = result.rssi,
+                name = deviceName,
+                address = result.device.address
+            )
+            
+            val currentList = _scannedDevices.value.toMutableList()
+            val existingIndex = currentList.indexOfFirst { it.address == newDevice.address }
+            if (existingIndex >= 0) {
+                // 更新现有设备的 RSSI
+                currentList[existingIndex] = newDevice
+            } else {
+                // 添加新设备
+                currentList.add(newDevice)
             }
+            _scannedDevices.value = currentList
         }
 
         override fun onBatchScanResults(results: MutableList<ScanResult>?) {
@@ -118,7 +155,25 @@ class MainActivity : ComponentActivity() {
             super.onScanFailed(errorCode)
             Log.e(TAG, "Scan failed with error code: $errorCode")
             scanning = false
+            _isScanning.value = false
+            _scanButtonText.value = "开始扫描"
         }
+    }
+
+    // 用户点击扫描按钮的处理函数
+    fun onScanButtonClicked() {
+        if (scanning) {
+            stopBleScan()
+        } else {
+            startBleScan()
+        }
+    }
+
+    // 用户点击设备项的处理函数
+    fun onDeviceClicked(scannedDevice: ScannedDevice) {
+        Log.i(TAG, "User selected device: ${scannedDevice.name} - ${scannedDevice.address}")
+        stopBleScan()
+        connectToDevice(scannedDevice.device)
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
@@ -243,6 +298,9 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        // 清空之前的扫描结果
+        _scannedDevices.value = emptyList()
+
         // Stops scanning after a pre-defined scan period.
         handler.postDelayed({
             if (scanning) { // Check if still scanning before stopping
@@ -252,6 +310,9 @@ class MainActivity : ComponentActivity() {
         }, SCAN_PERIOD)
 
         scanning = true
+        _isScanning.value = true
+        _scanButtonText.value = "停止扫描"
+        
         val scanFilters = listOf(
             ScanFilter.Builder()
                 // You can filter by service UUID if your device advertises it
@@ -278,6 +339,8 @@ class MainActivity : ComponentActivity() {
         if (scanning) {
             bleScanner?.stopScan(scanCallback)
             scanning = false
+            _isScanning.value = false
+            _scanButtonText.value = "开始扫描"
             Log.i(TAG, "BLE scan stopped.")
         }
         handler.removeCallbacksAndMessages(null) // Remove any pending stop scan runnables
@@ -375,22 +438,118 @@ class MainActivity : ComponentActivity() {
     // --- Activity Lifecycle ---
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // No UI for this minimal example, but you'd typically setContentView here
-
+        
         if (bluetoothAdapter == null) {
             Log.e(TAG, "Bluetooth not supported on this device.")
             finish() // Close the app if Bluetooth is not supported
             return
         }
 
+        // 设置 Compose UI
+        setContent {
+            MynRFConnectTheme {
+                BLEScannerApp()
+            }
+        }
+
         // Request permissions when the activity is created
         requestRelevantBluetoothPermissions()
-
-        // You could also add a button to start scanning instead of auto-starting
-        // For this minimal example, we'll try to start scan if permissions are granted.
-        // The actual scan start is now handled in the permission result callback.
     }
 
+    @Composable
+    fun BLEScannerApp() {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+            ) {
+                // 扫描按钮
+                Button(
+                    onClick = { onScanButtonClicked() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    enabled = hasRequiredBluetoothPermissions()
+                ) {
+                    Text(
+                        text = _scanButtonText.value,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+
+                // 扫描状态显示
+                if (_isScanning.value) {
+                    Row(
+                        modifier = Modifier.padding(bottom = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "正在扫描设备...",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+
+                // 设备列表标题
+                Text(
+                    text = "扫描到的设备 (${_scannedDevices.value.size})",
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+
+                // 设备列表
+                LazyColumn {
+                    items(_scannedDevices.value) { scannedDevice ->
+                        DeviceItem(
+                            scannedDevice = scannedDevice,
+                            onDeviceClick = { onDeviceClicked(it) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun DeviceItem(
+        scannedDevice: ScannedDevice,
+        onDeviceClick: (ScannedDevice) -> Unit
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            onClick = { onDeviceClick(scannedDevice) }
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp)
+            ) {
+                Text(
+                    text = scannedDevice.name,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = "地址: ${scannedDevice.address}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "信号强度: ${scannedDevice.rssi} dBm",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
 
     override fun onStop() {
         super.onStop()

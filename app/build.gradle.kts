@@ -6,12 +6,12 @@ plugins {
 
 android {
     namespace = "com.lyj.mynrfconnect"
-    compileSdk = 36
+    compileSdk =35
 
     defaultConfig {
         applicationId = "com.lyj.mynrfconnect"
-        minSdk = 35
-        targetSdk = 36
+        minSdk = 34
+        targetSdk = 35
         versionCode = 1
         versionName = "1.0"
 
