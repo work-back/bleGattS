@@ -42,6 +42,9 @@ class DeviceDetailActivity : ComponentActivity() {
     private val _connectionState = mutableStateOf(ConnectionState.DISCONNECTED)
     private val _deviceServices = mutableStateOf<List<BluetoothGattService>>(emptyList())
     private val _isConnecting = mutableStateOf(false)
+    
+    // BOND配对选项状态
+    private val _enableBond = mutableStateOf(false) // 默认不勾选
 
     // 设备信息（从Intent获取）
     private lateinit var deviceAddress: String
@@ -181,11 +184,25 @@ class DeviceDetailActivity : ComponentActivity() {
 
         val device = bluetoothAdapter?.getRemoteDevice(deviceAddress)
         if (device != null) {
-            if (device.bondState == BluetoothDevice.BOND_NONE) {
-                Log.i(TAG, "Initiating pairing with device: $deviceAddress")
-                device.createBond()
+            if (_enableBond.value) {
+                // 如果勾选了BOND，则先进行配对
+                if (device.bondState == BluetoothDevice.BOND_NONE) {
+                    Log.i(TAG, "BOND enabled - Initiating pairing with device: $deviceAddress")
+                    val success = device.createBond()
+                    if (success) {
+                        Log.i(TAG, "Bond creation initiated successfully")
+                        // 配对成功后会通过系统回调自动连接，这里暂时不直接连接
+                    } else {
+                        Log.e(TAG, "Failed to initiate bond creation")
+                        connectToDevice() // 配对失败则直接连接
+                    }
+                } else {
+                    Log.i(TAG, "Device already bonded: $deviceAddress")
+                    connectToDevice()
+                }
             } else {
-                Log.i(TAG, "Device already paired: $deviceAddress")
+                // 如果未勾选BOND，则直接连接
+                Log.i(TAG, "BOND disabled - Connecting directly without pairing")
                 connectToDevice()
             }
         }
@@ -218,6 +235,7 @@ class DeviceDetailActivity : ComponentActivity() {
         val connectionState by _connectionState
         val deviceServices by _deviceServices
         val isConnecting by _isConnecting
+        val enableBond by _enableBond
         val scrollState = rememberScrollState()
 
         Scaffold(
@@ -253,9 +271,11 @@ class DeviceDetailActivity : ComponentActivity() {
                 ConnectionControlButtons(
                     connectionState = connectionState,
                     isConnecting = isConnecting,
+                    enableBond = enableBond,
                     onConnect = { connectToDevice() },
                     onDisconnect = { disconnectFromDevice() },
-                    onPair = { pairWithDevice() }
+                    onPair = { pairWithDevice() },
+                    onBondToggle = { _enableBond.value = it }
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -354,9 +374,11 @@ class DeviceDetailActivity : ComponentActivity() {
     fun ConnectionControlButtons(
         connectionState: ConnectionState,
         isConnecting: Boolean,
+        enableBond: Boolean,
         onConnect: () -> Unit,
         onDisconnect: () -> Unit,
-        onPair: () -> Unit
+        onPair: () -> Unit,
+        onBondToggle: (Boolean) -> Unit
     ) {
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -371,6 +393,31 @@ class DeviceDetailActivity : ComponentActivity() {
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
+
+                // BOND配对选项
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = enableBond,
+                        onCheckedChange = onBondToggle,
+                        enabled = connectionState == ConnectionState.DISCONNECTED && !isConnecting
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "启用BOND配对",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = if (enableBond) "已启用" else "已禁用",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (enableBond) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 when (connectionState) {
                     ConnectionState.DISCONNECTED -> {
@@ -389,7 +436,7 @@ class DeviceDetailActivity : ComponentActivity() {
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                             }
-                            Text("配对并连接")
+                            Text(if (enableBond) "BOND配对并连接" else "直接连接")
                         }
                     }
                     ConnectionState.CONNECTING -> {
