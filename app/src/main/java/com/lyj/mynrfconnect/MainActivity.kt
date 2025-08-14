@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.bluetooth.le.*
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -173,7 +174,14 @@ class MainActivity : ComponentActivity() {
     fun onDeviceClicked(scannedDevice: ScannedDevice) {
         Log.i(TAG, "User selected device: ${scannedDevice.name} - ${scannedDevice.address}")
         stopBleScan()
-        connectToDevice(scannedDevice.device)
+        
+        // 启动设备详情页面
+        val intent = Intent(this, DeviceDetailActivity::class.java).apply {
+            putExtra("device_address", scannedDevice.address)
+            putExtra("device_name", scannedDevice.name)
+            putExtra("device_rssi", scannedDevice.rssi)
+        }
+        startActivity(intent)
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
